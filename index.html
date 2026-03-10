@@ -1,0 +1,480 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pac-Man v9.1</title>
+    <style>
+        body { background-color: #111; color: white; display: flex; flex-direction: column; align-items: center; font-family: 'Courier New', Courier, monospace; margin-top: 20px; }
+        .game-container { position: relative; width: 560px; height: 620px; }
+        canvas { background-color: black; border: 4px solid #1919A6; border-radius: 10px; box-shadow: 0 0 15px rgba(25, 25, 166, 0.8); position: absolute; top: 0; left: 0; }
+        .hud { display: flex; justify-content: space-between; width: 560px; font-size: 18px; margin-bottom: 10px; font-weight: bold;}
+        
+        #startScreen {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background-color: rgba(0, 0, 0, 0.8);
+            display: flex; flex-direction: column; justify-content: center; align-items: center;
+            border-radius: 10px; z-index: 10;
+        }
+        #startScreen h1 { color: yellow; font-size: 40px; margin: 0 0 20px 0; text-shadow: 2px 2px #ffb8ff; }
+        #startScreen p { color: white; font-size: 20px; animation: blink 1s infinite; }
+        @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0; } }
+    </style>
+</head>
+<body>
+
+    <div class="hud">
+        <span id="scoreDisplay">Score: 0</span>
+        <span id="levelDisplay" style="color: #0ff;">Level: 1</span>
+        <span id="statusDisplay" style="color: yellow;">READY!</span>
+    </div>
+    
+    <div class="game-container">
+        <canvas id="gameCanvas" width="560" height="620"></canvas>
+        <div id="startScreen">
+            <h1>PAC-MAN</h1>
+            <p>Pressione ESPAÇO para Começar</p>
+        </div>
+    </div>
+    
+    <p style="color: #667; font-size: 14px;">Não me processe Namco</p>
+
+<script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const scoreDisplay = document.getElementById('scoreDisplay');
+    const levelDisplay = document.getElementById('levelDisplay');
+    const statusDisplay = document.getElementById('statusDisplay');
+    const startScreen = document.getElementById('startScreen');
+
+    const sfx = {
+        waka: new Audio('waka2.mp3'),
+        power: new Audio('power_pellet.mp3'),
+        eatGhost: new Audio('eat_ghost.mp3'),
+        death: new Audio('death.mp3')
+    };
+
+    function playSound(audioElement) {
+        if (!audioElement.src || audioElement.src.endsWith('undefined')) return; 
+        audioElement.currentTime = 0;
+        audioElement.play().catch(() => {}); 
+    }
+
+    const TILE_SIZE = 20; 
+    const ROWS = 31;
+    const COLS = 28;
+
+    const initialMap = [
+        [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+        [1,0,0,0,0,0,0,0,0,0,0,0,0,1,1,0,0,0,0,0,0,0,0,0,0,0,0,1],
+        [1,0,1,1,1,1,0,1,1,1,1,1,0,1,1,0,1,1,1,1,1,0,1,1,1,1,0,1],
+        [1,3,1,1,1,1,0,1,1,1,1,1,0,1,1,0,1,1,1,1,1,0,1,1,1,1,3,1],
+        [1,0,1,1,1,1,0,1,1,1,1,1,0,1,1,0,1,1,1,1,1,0,1,1,1,1,0,1],
+        [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+        [1,0,1,1,1,1,0,1,1,0,1,1,1,1,1,1,1,1,0,1,1,0,1,1,1,1,0,1],
+        [1,0,1,1,1,1,0,1,1,0,1,1,1,1,1,1,1,1,0,1,1,0,1,1,1,1,0,1],
+        [1,0,0,0,0,0,0,1,1,0,0,0,0,1,1,0,0,0,0,1,1,0,0,0,0,0,0,1],
+        [1,1,1,1,1,1,0,1,1,1,1,1,2,1,1,2,1,1,1,1,1,0,1,1,1,1,1,1],
+        [2,2,2,2,2,1,0,1,1,1,1,1,2,1,1,2,1,1,1,1,1,0,1,2,2,2,2,2],
+        [2,2,2,2,2,1,0,1,1,2,2,2,2,2,2,2,2,2,2,1,1,0,1,2,2,2,2,2],
+        [2,2,2,2,2,1,0,1,1,2,1,1,1,2,2,1,1,1,2,1,1,0,1,2,2,2,2,2],
+        [1,1,1,1,1,1,0,1,1,2,1,2,2,2,2,2,2,1,2,1,1,0,1,1,1,1,1,1],
+        [2,2,2,2,2,2,0,2,2,2,1,2,2,2,2,2,2,1,2,2,2,0,2,2,2,2,2,2], 
+        [1,1,1,1,1,1,0,1,1,2,1,2,2,2,2,2,2,1,2,1,1,0,1,1,1,1,1,1],
+        [2,2,2,2,2,1,0,1,1,2,1,1,1,1,1,1,1,1,2,1,1,0,1,2,2,2,2,2],
+        [2,2,2,2,2,1,0,1,1,2,2,2,2,2,2,2,2,2,2,1,1,0,1,2,2,2,2,2],
+        [2,2,2,2,2,1,0,1,1,2,1,1,1,1,1,1,1,1,2,1,1,0,1,2,2,2,2,2],
+        [1,1,1,1,1,1,0,1,1,2,1,1,1,1,1,1,1,1,2,1,1,0,1,1,1,1,1,1],
+        [1,0,0,0,0,0,0,0,0,0,0,0,0,1,1,0,0,0,0,0,0,0,0,0,0,0,0,1],
+        [1,0,1,1,1,1,0,1,1,1,1,1,0,1,1,0,1,1,1,1,1,0,1,1,1,1,0,1],
+        [1,0,1,1,1,1,0,1,1,1,1,1,0,1,1,0,1,1,1,1,1,0,1,1,1,1,0,1],
+        [1,3,0,0,1,1,0,0,0,0,0,0,0,2,2,0,0,0,0,0,0,0,1,1,0,0,3,1],
+        [1,1,1,0,1,1,0,1,1,0,1,1,1,1,1,1,1,1,0,1,1,0,1,1,0,1,1,1],
+        [1,1,1,0,1,1,0,1,1,0,1,1,1,1,1,1,1,1,0,1,1,0,1,1,0,1,1,1],
+        [1,0,0,0,0,0,0,1,1,0,0,0,0,1,1,0,0,0,0,1,1,0,0,0,0,0,0,1],
+        [1,0,1,1,1,1,1,1,1,1,1,1,0,1,1,0,1,1,1,1,1,1,1,1,1,1,0,1],
+        [1,0,1,1,1,1,1,1,1,1,1,1,0,1,1,0,1,1,1,1,1,1,1,1,1,1,0,1],
+        [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+        [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]
+    ];
+
+    let map = [];
+    let score = 0;
+    let totalPellets = 0;
+    let gameStarted = false;
+    let gameOver = false;
+    let level = 1;
+    let powerModeTimer = 0;
+    let ghostMultiplier = 200;
+
+    function loadMap() {
+        map = initialMap.map(row => [...row]);
+        totalPellets = 0;
+        map.forEach(row => row.forEach(tile => { if(tile === 0 || tile === 3) totalPellets++; }));
+    }
+
+    class Entity {
+        constructor(x, y, speed) {
+            this.x = x * TILE_SIZE + TILE_SIZE / 2;
+            this.y = y * TILE_SIZE + TILE_SIZE / 2;
+            this.baseSpeed = speed;
+            this.speed = speed;
+            this.dx = 0;
+            this.dy = 0;
+        }
+
+        checkCollision(dirX, dirY) {
+            if (dirX === 0 && dirY === 0) return false;
+            const currentCol = Math.floor(this.x / TILE_SIZE);
+            const currentRow = Math.floor(this.y / TILE_SIZE);
+            const nextCol = currentCol + Math.sign(dirX);
+            const nextRow = currentRow + Math.sign(dirY);
+            
+            if (nextCol < 0 || nextCol >= COLS) {
+                if (dirY !== 0) return true;
+                return false; 
+            }
+            if (nextRow < 0 || nextRow >= ROWS) return true;
+            return map[nextRow][nextCol] === 1;
+        }
+    }
+
+    class PacMan extends Entity {
+        constructor() {
+            super(13, 23, 2);
+            this.nextDx = 0;
+            this.nextDy = 0;
+            this.angle = 0;
+        }
+
+        draw() {
+            const mouthGape = 0.2 + Math.abs(Math.sin(Date.now() / 150)) * 0.2; 
+            ctx.save();
+            ctx.translate(this.x, this.y);
+            ctx.rotate(this.angle);
+            ctx.beginPath();
+            ctx.arc(0, 0, TILE_SIZE / 2.2, mouthGape * Math.PI, (2 - mouthGape) * Math.PI);
+            ctx.lineTo(0, 0);
+            ctx.fillStyle = "yellow";
+            ctx.fill();
+            ctx.closePath();
+            ctx.restore();
+        }
+
+        update() {
+            if ((this.nextDx === -this.dx && this.dx !== 0) || (this.nextDy === -this.dy && this.dy !== 0)) {
+                this.dx = this.nextDx; this.dy = this.nextDy;
+            }
+
+            const atCenterX = Math.abs((this.x % TILE_SIZE) - TILE_SIZE / 2) < 0.1;
+            const atCenterY = Math.abs((this.y % TILE_SIZE) - TILE_SIZE / 2) < 0.1;
+
+            if (atCenterX && atCenterY) {
+                this.x = Math.floor(this.x / TILE_SIZE) * TILE_SIZE + TILE_SIZE / 2;
+                this.y = Math.floor(this.y / TILE_SIZE) * TILE_SIZE + TILE_SIZE / 2;
+
+                if (!this.checkCollision(this.nextDx, this.nextDy)) {
+                    this.dx = this.nextDx; this.dy = this.nextDy;
+                }
+                if (this.checkCollision(this.dx, this.dy)) {
+                    this.dx = 0; this.dy = 0;
+                }
+            }
+
+            this.x += this.dx;
+            this.y += this.dy;
+
+            if(this.dx > 0) this.angle = 0;
+            if(this.dx < 0) this.angle = Math.PI;
+            if(this.dy > 0) this.angle = Math.PI / 2;
+            if(this.dy < 0) this.angle = -Math.PI / 2;
+
+            if (this.x < -TILE_SIZE/2) this.x = canvas.width + TILE_SIZE/2;
+            if (this.x > canvas.width + TILE_SIZE/2) this.x = -TILE_SIZE/2;
+
+            this.eatPellet();
+        }
+
+        eatPellet() {
+            const col = Math.floor(this.x / TILE_SIZE);
+            const row = Math.floor(this.y / TILE_SIZE);
+            
+            if (row >= 0 && row < ROWS && col >= 0 && col < COLS) {
+                if (map[row][col] === 0) {
+                    map[row][col] = 2;
+                    score += 10;
+                    totalPellets--;
+                    playSound(sfx.waka);
+                } else if (map[row][col] === 3) { 
+                    map[row][col] = 2;
+                    score += 50; 
+                    totalPellets--;
+                    playSound(sfx.power);
+                    activatePowerMode();
+                }
+
+                scoreDisplay.innerText = `Score: ${score}`;
+                if (totalPellets === 0) startNextLevel();
+            }
+        }
+    }
+
+    class Ghost extends Entity {
+        constructor(startX, startY, color, behavior) {
+            super(startX, startY, 1.25);
+            this.baseX = startX; 
+            this.baseY = startY;
+            this.color = color;
+            this.behavior = behavior;
+            this.state = 'normal';
+        }
+
+        draw() {
+            let drawColor = this.color;
+            if (this.state === 'frightened') {
+                drawColor = (powerModeTimer - Date.now() < 2000 && Math.floor(Date.now() / 200) % 2 === 0) ? "white" : "blue";
+            }
+
+            if (this.state !== 'eaten') {
+                ctx.beginPath();
+                ctx.arc(this.x, this.y - 2, TILE_SIZE / 2.5, Math.PI, 0);
+                ctx.lineTo(this.x + TILE_SIZE / 2.5, this.y + TILE_SIZE / 2.5);
+                ctx.lineTo(this.x - TILE_SIZE / 2.5, this.y + TILE_SIZE / 2.5);
+                ctx.fillStyle = drawColor;
+                ctx.fill();
+                ctx.closePath();
+            }
+            
+            ctx.fillStyle = "white";
+            ctx.beginPath(); ctx.arc(this.x - 3, this.y - 3, 2.5, 0, Math.PI*2); ctx.fill();
+            ctx.beginPath(); ctx.arc(this.x + 3, this.y - 3, 2.5, 0, Math.PI*2); ctx.fill();
+            
+            let eyeOffsetX = this.dx === 0 ? 0 : Math.sign(this.dx);
+            let eyeOffsetY = this.dy === 0 ? 0 : Math.sign(this.dy);
+            ctx.fillStyle = this.state === 'frightened' ? "red" : "blue"; 
+            if (this.state === 'eaten') ctx.fillStyle = "transparent"; 
+            
+            ctx.beginPath(); ctx.arc(this.x - 3 + eyeOffsetX, this.y - 3 + eyeOffsetY, 1, 0, Math.PI*2); ctx.fill();
+            ctx.beginPath(); ctx.arc(this.x + 3 + eyeOffsetX, this.y - 3 + eyeOffsetY, 1, 0, Math.PI*2); ctx.fill();
+        }
+
+        update() {
+            if (this.state === 'eaten') this.speed = 2.5; 
+            else if (this.state === 'frightened') this.speed = 1.0; 
+            else this.speed = this.baseSpeed;
+
+            const atCenterX = Math.abs((this.x % TILE_SIZE) - TILE_SIZE / 2) < 0.1;
+            const atCenterY = Math.abs((this.y % TILE_SIZE) - TILE_SIZE / 2) < 0.1;
+
+            if (atCenterX && atCenterY) {
+                this.x = Math.floor(this.x / TILE_SIZE) * TILE_SIZE + TILE_SIZE / 2;
+                this.y = Math.floor(this.y / TILE_SIZE) * TILE_SIZE + TILE_SIZE / 2;
+
+                if (this.state === 'eaten') {
+                    const targetX = this.baseX * TILE_SIZE + TILE_SIZE / 2;
+                    const targetY = this.baseY * TILE_SIZE + TILE_SIZE / 2;
+                    if (Math.hypot(this.x - targetX, this.y - targetY) < 5) {
+                        this.state = 'normal';
+                    }
+                }
+
+                const directions = [
+                    {dx: 0, dy: -this.speed}, {dx: 0, dy: this.speed},  
+                    {dx: -this.speed, dy: 0}, {dx: this.speed, dy: 0}   
+                ];
+
+                let possibleMoves = [];
+                for (let move of directions) {
+                    if (move.dx === -this.dx && move.dy === -this.dy && (this.dx !== 0 || this.dy !== 0)) continue;
+                    if (!this.checkCollision(move.dx, move.dy)) possibleMoves.push(move);
+                }
+
+                if (possibleMoves.length > 0) {
+                    let targetX = pacman.x; let targetY = pacman.y;
+                    const col = Math.floor(this.x / TILE_SIZE);
+                    const row = Math.floor(this.y / TILE_SIZE);
+
+                    if (this.state === 'eaten') {
+                        targetX = this.baseX * TILE_SIZE + TILE_SIZE / 2;
+                        targetY = this.baseY * TILE_SIZE + TILE_SIZE / 2;
+                    } else if (this.state === 'frightened') {
+                        targetX = Math.random() > 0.5 ? 0 : canvas.width;
+                        targetY = Math.random() > 0.5 ? 0 : canvas.height;
+                    } else {
+                        if (row >= 12 && row <= 16 && col >= 10 && col <= 17) {
+                            targetX = 13.5 * TILE_SIZE; targetY = 11 * TILE_SIZE + TILE_SIZE / 2;
+                        } else if (this.behavior === 'pinky') {
+                            targetX = pacman.x + (pacman.dx * 3); targetY = pacman.y + (pacman.dy * 3);
+                        }
+                    }
+
+                    let bestMove = possibleMoves[0];
+                    let minDistance = Infinity;
+
+                    if (this.state === 'frightened' || (this.state === 'normal' && ((this.behavior === 'clyde' && Math.random() < 0.3) || (this.behavior === 'inky' && Math.random() < 0.1)))) {
+                        bestMove = possibleMoves[Math.floor(Math.random() * possibleMoves.length)];
+                    } else {
+                        for (let move of possibleMoves) {
+                            const nextX = this.x + Math.sign(move.dx) * TILE_SIZE;
+                            const nextY = this.y + Math.sign(move.dy) * TILE_SIZE;
+                            const dist = Math.hypot(targetX - nextX, targetY - nextY);
+                            if (dist < minDistance) {
+                                minDistance = dist; bestMove = move;
+                            }
+                        }
+                    }
+
+                    this.dx = bestMove.dx; this.dy = bestMove.dy;
+                } else {
+                    this.dx = 0; this.dy = 0;
+                }
+            }
+            this.x += this.dx; this.y += this.dy;
+
+            if (this.x < -TILE_SIZE/2) this.x = canvas.width + TILE_SIZE/2;
+            if (this.x > canvas.width + TILE_SIZE/2) this.x = -TILE_SIZE/2;
+        }
+    }
+
+    const pacman = new PacMan();
+    const ghosts = [
+        new Ghost(13, 11, "red", "blinky"),          
+        new Ghost(13, 14, "#ffb8ff", "pinky"),       
+        new Ghost(11, 14, "cyan", "inky"),           
+        new Ghost(15, 14, "orange", "clyde")         
+    ];
+
+    loadMap();
+
+    function activatePowerMode() {
+        powerModeTimer = Date.now() + 8000; 
+        ghostMultiplier = 200; 
+        ghosts.forEach(ghost => {
+            if (ghost.state !== 'eaten') ghost.state = 'frightened';
+            ghost.dx = -ghost.dx; ghost.dy = -ghost.dy;
+        });
+        statusDisplay.innerText = "HUNT!";
+        statusDisplay.style.color = "cyan";
+    }
+
+    function checkInteractions() {
+        if (powerModeTimer > 0 && Date.now() > powerModeTimer) {
+            powerModeTimer = 0;
+            ghosts.forEach(g => { if (g.state === 'frightened') g.state = 'normal'; });
+            statusDisplay.innerText = "RUN!";
+            statusDisplay.style.color = "yellow";
+        }
+
+        for (let ghost of ghosts) {
+            const dist = Math.hypot(pacman.x - ghost.x, pacman.y - ghost.y);
+            if (dist < TILE_SIZE - 5) {
+                if (ghost.state === 'normal') {
+                    gameOver = true;
+                    statusDisplay.innerText = "GAME OVER";
+                    statusDisplay.style.color = "red";
+                    playSound(sfx.death); 
+                    break;
+                } else if (ghost.state === 'frightened') {
+                    ghost.state = 'eaten';
+                    score += ghostMultiplier;
+                    ghostMultiplier *= 2; 
+                    scoreDisplay.innerText = `Score: ${score}`;
+                    playSound(sfx.eatGhost); 
+                    
+                    // A TRAVADINHA FOI COMPLETAMENTE REMOVIDA DAQUI! O JOGO CONTINUA FLUIDO.
+                }
+            }
+        }
+    }
+
+    function startNextLevel() {
+        level++;
+        levelDisplay.innerText = `Level: ${level}`;
+        statusDisplay.innerText = "LEVEL UP!";
+        statusDisplay.style.color = "#0f0";
+        setTimeout(() => { if (!gameOver) { statusDisplay.innerText = "RUN!"; statusDisplay.style.color = "yellow"; } }, 2000);
+
+        loadMap();
+        powerModeTimer = 0;
+
+        pacman.x = 13 * TILE_SIZE + TILE_SIZE / 2;
+        pacman.y = 23 * TILE_SIZE + TILE_SIZE / 2;
+        pacman.dx = 0; pacman.dy = 0; pacman.nextDx = 0; pacman.nextDy = 0;
+
+        ghosts.forEach(ghost => {
+            ghost.x = ghost.baseX * TILE_SIZE + TILE_SIZE / 2;
+            ghost.y = ghost.baseY * TILE_SIZE + TILE_SIZE / 2;
+            ghost.dx = 0; ghost.dy = 0;
+            ghost.state = 'normal';
+            if (ghost.baseSpeed === 1.25) ghost.baseSpeed = 2.0;
+            else if (ghost.baseSpeed === 2.0) ghost.baseSpeed = 2.5;
+        });
+    }
+
+    window.addEventListener('keydown', (e) => {
+        if (!gameStarted && e.code === 'Space') {
+            gameStarted = true;
+            startScreen.style.display = 'none'; 
+            statusDisplay.innerText = "RUN!";
+            requestAnimationFrame(gameLoop); 
+            return;
+        }
+
+        if(["ArrowUp","ArrowDown","ArrowLeft","ArrowRight", "Space"].indexOf(e.code) > -1) e.preventDefault();
+        
+        if (gameStarted && !gameOver) {
+            if (e.key === 'ArrowUp')    { pacman.nextDx = 0; pacman.nextDy = -pacman.baseSpeed; }
+            if (e.key === 'ArrowDown')  { pacman.nextDx = 0; pacman.nextDy = pacman.baseSpeed; }
+            if (e.key === 'ArrowLeft')  { pacman.nextDx = -pacman.baseSpeed; pacman.nextDy = 0; }
+            if (e.key === 'ArrowRight') { pacman.nextDx = pacman.baseSpeed; pacman.nextDy = 0; }
+        }
+    });
+
+    function drawMap() {
+        for (let row = 0; row < ROWS; row++) {
+            for (let col = 0; col < COLS; col++) {
+                if (map[row][col] === 1) {
+                    ctx.fillStyle = "#1919A6";
+                    ctx.fillRect(col * TILE_SIZE, row * TILE_SIZE, TILE_SIZE, TILE_SIZE);
+                } else if (map[row][col] === 0) {
+                    ctx.fillStyle = "#ffb8ae";
+                    ctx.beginPath();
+                    ctx.arc(col * TILE_SIZE + TILE_SIZE / 2, row * TILE_SIZE + TILE_SIZE / 2, 2.5, 0, Math.PI * 2);
+                    ctx.fill(); ctx.closePath();
+                } else if (map[row][col] === 3) {
+                    ctx.fillStyle = (Math.floor(Date.now() / 250) % 2 === 0) ? "#ffb8ae" : "transparent";
+                    ctx.beginPath();
+                    ctx.arc(col * TILE_SIZE + TILE_SIZE / 2, row * TILE_SIZE + TILE_SIZE / 2, 6, 0, Math.PI * 2);
+                    ctx.fill(); ctx.closePath();
+                }
+            }
+        }
+    }
+
+    drawMap();
+    pacman.draw();
+    ghosts.forEach(ghost => ghost.draw());
+
+    function gameLoop() {
+        if (gameOver) return;
+
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        
+        drawMap();
+        
+        pacman.update();
+        pacman.draw();
+        
+        ghosts.forEach(ghost => {
+            ghost.update();
+            ghost.draw();
+        });
+
+        checkInteractions();
+
+        requestAnimationFrame(gameLoop);
+    }
+</script>
+
+</body>
+</html>
